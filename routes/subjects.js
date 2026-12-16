@@ -4,38 +4,81 @@ import db from "../config/database.js";
 
 const router = express.Router();
 
-// GET ALL SUBJECTS
+
+// GET SUBJECTS
 router.get("/", async (req, res) => {
   try {
-    const { search = "" } = req.query;
+    const { search = "", studentId } = req.query;
     const searchTerm = `%${search}%`;
 
-    const [subjects] = await db.query(
-      `SELECT
-        s.*,
-        (
-          SELECT COUNT(*)
-          FROM class_subjects cs
-          WHERE cs.subject_id = s.id
-        ) AS classes_count
-       FROM subjects s
-       WHERE s.code LIKE ? OR s.name LIKE ?
-       ORDER BY s.name ASC`,
-      [searchTerm, searchTerm]
-    );
+    let subjects;
+
+    if (studentId) {
+      // STUDENT: Get only subjects assigned to their active class
+      const id = Number(studentId);
+
+      if (!Number.isInteger(id) || id <= 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid student ID."
+        });
+      }
+
+      const [rows] = await db.query(
+        `SELECT DISTINCT
+          s.*
+        FROM subjects s
+        INNER JOIN class_subjects cs
+          ON cs.subject_id = s.id
+        INNER JOIN enrollments e
+          ON e.class_id = cs.class_id
+        INNER JOIN users u
+          ON u.id = e.student_id
+        WHERE u.id = ?
+          AND u.role = 'student'
+          AND e.status = 'active'
+          AND (s.code LIKE ? OR s.name LIKE ?)
+        ORDER BY s.name ASC`,
+        [id, searchTerm, searchTerm]
+      );
+
+      subjects = rows;
+
+    } else {
+      // ADMIN / TEACHER: Get all subjects
+      const [rows] = await db.query(
+        `SELECT
+          s.*,
+          (
+            SELECT COUNT(*)
+            FROM class_subjects cs
+            WHERE cs.subject_id = s.id
+          ) AS classes_count
+        FROM subjects s
+        WHERE s.code LIKE ? OR s.name LIKE ?
+        ORDER BY s.name ASC`,
+        [searchTerm, searchTerm]
+      );
+
+      subjects = rows;
+    }
 
     res.json({
       success: true,
-      data: subjects,
+      data: subjects
     });
+
   } catch (error) {
     console.error("GET SUBJECTS ERROR:", error);
+
     res.status(500).json({
       success: false,
       message: "Failed to fetch subjects.",
+      error: error.message
     });
   }
 });
+
 
 
 // GET SINGLE SUBJECT
