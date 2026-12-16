@@ -154,20 +154,32 @@ router.get("/:id", async (req, res) => {
     }
 
     // Get student information
-    const [students] = await db.query(
-      `SELECT
-        id,
-        full_name,
-        email,
-        phone,
-        address,
-        guardian_name,
-        guardian_phone,
-        created_at
-      FROM users
-      WHERE id = ? AND role = 'student'`,
-      [studentId]
-    );
+   const [students] = await db.query(
+  `SELECT
+      u.id,
+      u.full_name,
+      u.email,
+      u.student_code,
+      u.date_of_birth,
+      u.gender,
+      u.created_at,
+      e.status AS enrollment_status,
+      e.academic_year,
+      c.id AS class_id,
+      c.name AS class_name,
+      c.section
+   FROM users u
+   LEFT JOIN enrollments e
+      ON e.student_id = u.id
+      AND e.status = 'active'
+   LEFT JOIN classes c
+      ON c.id = e.class_id
+   WHERE u.id = ?
+      AND u.role = 'student'
+   ORDER BY e.id DESC
+   LIMIT 1`,
+  [studentId]
+);
 
     if (students.length === 0) {
       return res.status(404).json({
