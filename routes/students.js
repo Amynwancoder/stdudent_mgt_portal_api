@@ -334,4 +334,113 @@ router.get("/", async (req, res) => {
   }
 });
 
+
+
+// CREATE STUDENT
+// POST /api/auth/students
+
+router.post("/", async (req, res) => {
+  try {
+    const {
+      fullName,
+      email,
+      password,
+      studentCode,
+      dateOfBirth,
+      gender,
+      guardianName,
+      guardianPhone,
+      address,
+      classId,
+      enrollmentStatus
+    } = req.body;
+
+    if (!fullName || !email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Full name, email and password are required."
+      });
+    }
+
+    // Check duplicate email
+    const [existing] = await db.query(
+      "SELECT id FROM users WHERE email = ?",
+      [email.trim().toLowerCase()]
+    );
+
+    if (existing.length > 0) {
+      return res.status(409).json({
+        success: false,
+        message: "Email already exists."
+      });
+    }
+
+    // Generate student code if empty
+    const code = studentCode?.trim() ||
+      `STU-${Date.now()}`;
+
+    const hashedPassword = await bcrypt.hash(password, 12);
+
+    const [result] = await db.query(
+      `INSERT INTO users (
+        full_name,
+        email,
+        password,
+        role,
+        student_code,
+        date_of_birth,
+        gender,
+        guardian_name,
+        guardian_phone,
+        address
+      ) VALUES (?, ?, ?, 'student', ?, ?, ?, ?, ?, ?)`,
+      [
+        fullName.trim(),
+        email.trim().toLowerCase(),
+        hashedPassword,
+        code,
+        dateOfBirth || null,
+        gender || null,
+        guardianName || null,
+        guardianPhone || null,
+        address || null
+      ]
+    );
+
+    // Assign class if selected
+    if (classId) {
+      await db.query(
+        `INSERT INTO enrollments (
+          student_id,
+          class_id,
+          academic_year,
+          status
+        ) VALUES (?, ?, ?, ?)`,
+        [
+          result.insertId,
+          classId,
+          "2026/2027",
+          enrollmentStatus || "active"
+        ]
+      );
+    }
+
+    res.status(201).json({
+      success: true,
+      message: "Student created successfully.",
+      studentId: result.insertId
+    });
+
+  } catch (error) {
+    console.error("CREATE STUDENT ERROR:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to create student.",
+      error: error.message
+    });
+  }
+});
+
+
 export default router;
