@@ -4,6 +4,143 @@ import db from "../config/database.js";
 
 const router = express.Router();
 
+
+// =====================================
+// STUDENT DASHBOARD
+// GET /api/auth/students/:id/dashboard
+// =====================================
+
+router.get("/:id/dashboard", async (req, res) => {
+  try {
+    const studentId = Number(req.params.id);
+
+    if (!studentId) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid student ID."
+      });
+    }
+
+    // Student information and current class
+    const [students] = await db.query(
+      `SELECT
+        u.id,
+        u.full_name,
+        u.email,
+        u.student_code,
+        u.date_of_birth,
+        u.gender,
+        u.created_at,
+        e.status AS enrollment_status,
+        e.academic_year,
+        c.id AS class_id,
+        c.name AS class_name,
+        c.section
+      FROM users u
+      LEFT JOIN enrollments e ON e.id = (
+        SELECT e2.id
+        FROM enrollments e2
+        WHERE e2.student_id = u.id
+          AND e2.status = 'active'
+        ORDER BY e2.id DESC
+        LIMIT 1
+      )
+      LEFT JOIN classes c ON c.id = e.class_id
+      WHERE u.id = ? AND u.role = 'student'
+      LIMIT 1`,
+      [studentId]
+    );
+
+    if (!students.length) {
+      return res.status(404).json({
+        success: false,
+        message: "Student not found."
+      });
+    }
+
+    const student = students[0];
+
+    // Subjects assigned to the student's class
+    let subjects = [];
+
+    if (student.class_id) {
+      const [subjectRows] = await db.query(
+        `SELECT
+          s.id,
+          s.name,
+          s.code
+        FROM class_subjects cs
+        INNER JOIN subjects s ON s.id = cs.subject_id
+        WHERE cs.class_id = ?
+        ORDER BY s.name ASC`,
+        [student.class_id]
+      );
+
+      subjects = subjectRows;
+    }
+
+    // Examination statistics
+    const [statsRows] = await db.query(
+      `SELECT
+        COUNT(*) AS examinations_taken,
+        ROUND(
+          AVG((score / NULLIF(max_score, 0)) * 100),
+          2
+        ) AS overall_average
+      FROM results
+      WHERE student_id = ?`,
+      [studentId]
+    );
+
+    // Recent examination results
+    const [recentResults] = await db.query(
+      `SELECT
+        r.id,
+        s.name AS subject_name,
+        s.code AS subject_code,
+        r.term,
+        r.assessment_type,
+        r.score,
+        r.max_score,
+        r.grade,
+        r.remarks
+      FROM results r
+      INNER JOIN subjects s ON s.id = r.subject_id
+      WHERE r.student_id = ?
+      ORDER BY r.id DESC
+      LIMIT 5`,
+      [studentId]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        student,
+        statistics: {
+          current_class: student.class_name
+            ? `${student.class_name} ${student.section || ""}`.trim()
+            : "Not Assigned",
+          enrolled_subjects: subjects.length,
+          overall_average: statsRows[0].overall_average,
+          examinations_taken: Number(statsRows[0].examinations_taken)
+        },
+        subjects,
+        recent_results: recentResults
+      }
+    });
+
+  } catch (error) {
+    console.error("STUDENT DASHBOARD ERROR:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch student dashboard.",
+      error: error.message
+    });
+  }
+});
+
+
 // GET SINGLE STUDENT
 router.get("/:id", async (req, res) => {
   try {
@@ -95,6 +232,7 @@ router.get("/:id", async (req, res) => {
     });
   }
 });
+
 
 
 router.put("/:id", async (req, res) => {
