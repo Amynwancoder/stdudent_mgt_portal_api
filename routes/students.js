@@ -10,6 +10,7 @@ const router = express.Router();
 // GET /api/auth/students/:id/dashboard
 // =====================================
 
+
 router.get("/:id/dashboard", async (req, res) => {
   try {
     const studentId = Number(req.params.id);
@@ -21,7 +22,7 @@ router.get("/:id/dashboard", async (req, res) => {
       });
     }
 
-    // Student information and current class
+    // Get student information and latest active enrollment
     const [students] = await db.query(
       `SELECT
         u.id,
@@ -37,16 +38,14 @@ router.get("/:id/dashboard", async (req, res) => {
         c.name AS class_name,
         c.section
       FROM users u
-      LEFT JOIN enrollments e ON e.id = (
-        SELECT e2.id
-        FROM enrollments e2
-        WHERE e2.student_id = u.id
-          AND e2.status = 'active'
-        ORDER BY e2.id DESC
-        LIMIT 1
-      )
-      LEFT JOIN classes c ON c.id = e.class_id
-      WHERE u.id = ? AND u.role = 'student'
+      LEFT JOIN enrollments e
+        ON e.student_id = u.id
+        AND e.status = 'active'
+      LEFT JOIN classes c
+        ON c.id = e.class_id
+      WHERE u.id = ?
+        AND u.role = 'student'
+      ORDER BY e.id DESC
       LIMIT 1`,
       [studentId]
     );
@@ -60,7 +59,7 @@ router.get("/:id/dashboard", async (req, res) => {
 
     const student = students[0];
 
-    // Subjects assigned to the student's class
+    // Get subjects assigned to the student's class
     let subjects = [];
 
     if (student.class_id) {
@@ -79,7 +78,7 @@ router.get("/:id/dashboard", async (req, res) => {
       subjects = subjectRows;
     }
 
-    // Examination statistics
+    // Get examination statistics
     const [statsRows] = await db.query(
       `SELECT
         COUNT(*) AS examinations_taken,
@@ -92,7 +91,7 @@ router.get("/:id/dashboard", async (req, res) => {
       [studentId]
     );
 
-    // Recent examination results
+    // Get recent examination results
     const [recentResults] = await db.query(
       `SELECT
         r.id,
@@ -139,6 +138,7 @@ router.get("/:id/dashboard", async (req, res) => {
     });
   }
 });
+
 
 
 // GET SINGLE STUDENT
